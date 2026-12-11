@@ -13,8 +13,11 @@ accounts, ads, telemetry, CDN or internet dependency.
 
 1. Run `BBBSudoku-Setup.exe` and click **Install**. The exe isn't code-signed,
    so Windows SmartScreen may warn you: choose **More info → Run anyway**.
-2. Launch **BBBSudoku** from the Start menu or desktop. It opens in your
-   default browser. A beaver icon in the system tray lets you reopen or quit it.
+2. Launch **BBBSudoku** from the Start menu or desktop. It opens in its own
+   standalone app window (Microsoft Edge app mode, with Chrome as a fallback;
+   no tabs or address bar), using a private profile so saves stay separate
+   from your normal browsing. A beaver icon in the system tray lets you
+   reopen or quit it.
 3. To uninstall, go to **Settings → Apps → Installed apps → BBBSudoku**.
 
 The installer puts one file in `%LOCALAPPDATA%\Programs\BBBSudoku`. That file

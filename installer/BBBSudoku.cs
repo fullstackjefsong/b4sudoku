@@ -1,6 +1,7 @@
 // BBBSudoku installer + launcher. One self-contained exe (C# 5 / .NET Framework 4.x, built into Windows 10/11).
 //   Run from anywhere  -> per-user install (no admin): %LOCALAPPDATA%\Programs\BBBSudoku, Start menu + desktop shortcuts.
-//   Run installed copy -> serves the embedded game on 127.0.0.1 and opens it in the default browser; tray icon to quit.
+//   Run installed copy -> serves the embedded game on 127.0.0.1 and opens it in a standalone app window
+//                         (Edge/Chrome --app with its own profile; default browser only if neither exists); tray icon to quit.
 //   --uninstall [/S]   -> removes shortcuts, the Apps & features entry and the install folder.
 //   /S                 -> silent install.   --serve -> headless server only (used by CI smoke tests).
 using System;
@@ -90,7 +91,7 @@ static class Program
                 tray.ContextMenuStrip = menu;
                 tray.DoubleClick += delegate { OpenBrowser(); };
                 tray.Visible = true;
-                tray.ShowBalloonTip(4000, "BBBSudoku is ready, bing bing bing!", "Game opened in your browser. Right-click this beaver to quit.", ToolTipIcon.Info);
+                tray.ShowBalloonTip(4000, "BBBSudoku is ready, bing bing bing!", "Game window opened. Right-click this beaver to quit.", ToolTipIcon.Info);
                 // Lets a re-install or uninstall ask this instance to exit so the exe can be replaced.
                 var poll = new System.Windows.Forms.Timer { Interval = 500 };
                 poll.Tick += delegate { if (quit.WaitOne(0)) Application.Exit(); };
@@ -103,9 +104,43 @@ static class Program
         return 0;
     }
 
+    // Opens the game as a standalone app window (no tabs or address bar), never as a normal browser tab.
+    // A dedicated profile keeps the window, its saves and offline cache separate from the user's everyday browsing.
     static void OpenBrowser()
     {
-        Process.Start(new ProcessStartInfo(GameUrl) { UseShellExecute = true });
+        string browser = FindAppBrowser();
+        if (browser == null)
+        {
+            Process.Start(new ProcessStartInfo(GameUrl) { UseShellExecute = true });
+            return;
+        }
+        string profile = Path.Combine(InstallDir, "profile");
+        string args = "--app=" + GameUrl + " --user-data-dir=\"" + profile + "\" --window-size=1180,820 --no-first-run --no-default-browser-check";
+        Process.Start(new ProcessStartInfo(browser, args) { UseShellExecute = false });
+    }
+
+    static string FindAppBrowser()
+    {
+        foreach (string exe in new[] { "msedge.exe", "chrome.exe" })
+        {
+            foreach (var hive in new[] { Registry.CurrentUser, Registry.LocalMachine })
+            {
+                using (var key = hive.OpenSubKey("Software\\Microsoft\\Windows\\CurrentVersion\\App Paths\\" + exe))
+                {
+                    string path = key == null ? null : key.GetValue("") as string;
+                    if (!string.IsNullOrEmpty(path) && File.Exists(path.Trim('"'))) return path.Trim('"');
+                }
+            }
+        }
+        foreach (var root in new[] { Environment.SpecialFolder.ProgramFilesX86, Environment.SpecialFolder.ProgramFiles, Environment.SpecialFolder.LocalApplicationData })
+        {
+            foreach (string rel in new[] { "Microsoft\\Edge\\Application\\msedge.exe", "Google\\Chrome\\Application\\chrome.exe" })
+            {
+                string path = Path.Combine(Environment.GetFolderPath(root), rel);
+                if (File.Exists(path)) return path;
+            }
+        }
+        return null;
     }
 
     static Dictionary<string, byte[]> LoadAssets()
@@ -287,6 +322,22 @@ static class Program
         linkType.InvokeMember("Save", BindingFlags.InvokeMethod, null, link, null);
     }
 
+    // The app window's browser processes lock files in the private profile, which would block deleting the install folder.
+    static void CloseAppWindows()
+    {
+        string profile = Path.Combine(InstallDir, "profile").Replace("'", "''");
+        string script = "Get-CimInstance Win32_Process -Filter \\\"Name='msedge.exe' or Name='chrome.exe'\\\" | " +
+            "Where-Object { $_.CommandLine -like '*" + profile + "*' } | ForEach-Object { Stop-Process -Id $_.ProcessId -Force -ErrorAction SilentlyContinue }";
+        try
+        {
+            using (var p = Process.Start(new ProcessStartInfo("powershell.exe", "-NoProfile -NonInteractive -Command \"" + script + "\"")
+                { CreateNoWindow = true, UseShellExecute = false, WindowStyle = ProcessWindowStyle.Hidden }))
+                p.WaitForExit(15000);
+            Thread.Sleep(500);
+        }
+        catch (Exception) { }
+    }
+
     // ---------- Uninstall ----------
 
     static int Uninstall(bool silent)
@@ -294,6 +345,7 @@ static class Program
         if (!silent && MessageBox.Show("Uninstall BBBSudoku? The beavers will miss you.", DisplayName,
                 MessageBoxButtons.YesNo, MessageBoxIcon.Question) != DialogResult.Yes) return 2;
         StopRunningCopy();
+        CloseAppWindows();
         foreach (string link in new[] { StartMenuLink, DesktopLink })
             if (File.Exists(link)) File.Delete(link);
         Registry.CurrentUser.DeleteSubKeyTree(UninstallKey, false);
