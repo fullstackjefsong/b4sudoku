@@ -1,0 +1,13 @@
+{
+  "name": "bbbsudoku",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "description": "Beaver Bing Bing Bing Sudoku: a super cute, offline-ready beaver Sudoku game.",
+  "scripts": {
+    "start": "node server.mjs",
+    "test": "node --test",
+    "check": "node --check app.js && node --check sudoku.js && node --check worker.js && node --check art.js && node --check audio.js && node --check quips.js && node --check sw.js && node --check server.mjs"
+  },
+  "engines": { "node": ">=20" }
+}
